@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>請求書の一括作成（Excel・スプレッドシート）</title>
+  <meta name="description" content="表の行から、適格請求書の形の請求書を一括で作る仕組み（Excel VBA 版と Google スプレッドシート版）のデモです。">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='3' width='20' height='26' rx='2' fill='%231d2a3a'/%3E%3Ccircle cx='21' cy='22' r='5' fill='%23c8402a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <p class="badge">見本（架空のデータ）</p>
+      <h1>請求書の一括作成</h1>
+      <p class="lead">表の1行が明細1行。<b>同じ取引先・同じ請求日の行をまとめて、請求書を1枚ずつ</b>作ります。Excel（VBA）版と Google スプレッドシート（Apps Script）版があり、計算の決まりは同じです。</p>
+      <p class="note">このデモは、ブラウザの中で計算して画面に出すだけです。ファイルは作らず、入力した内容はどこにも送りません。</p>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <section class="sheet" aria-labelledby="sheet-title">
+      <div class="sheet-head">
+        <h2 id="sheet-title">表</h2>
+        <div class="tabs" role="tablist" aria-label="シート">
+          <button role="tab" id="tab-data" aria-selected="true" aria-controls="panel-data">請求データ</button>
+          <button role="tab" id="tab-customers" aria-selected="false" aria-controls="panel-customers">取引先</button>
+          <button role="tab" id="tab-settings" aria-selected="false" aria-controls="panel-settings">設定</button>
+          <button role="tab" id="tab-done" aria-selected="false" aria-controls="panel-done">作成済み <span id="done-count" class="count">0</span></button>
+        </div>
+      </div>
+
+      <div id="panel-data" role="tabpanel" aria-labelledby="tab-data">
+        <p class="hint">セルを押すと書きかえられます。請求書番号が空の行は、取引先と請求日ごとにまとめて番号を付けます。</p>
+        <div class="grid-scroll"><table class="grid" id="data-grid"></table></div>
+        <div class="row-actions">
+          <button type="button" class="ghost" id="add-row">行を足す</button>
+          <button type="button" class="ghost" id="reset">はじめの見本に戻す</button>
+        </div>
+      </div>
+      <div id="panel-customers" role="tabpanel" aria-labelledby="tab-customers" hidden>
+        <div class="grid-scroll"><table class="grid" id="customer-grid"></table></div>
+      </div>
+      <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <dl class="settings" id="settings"></dl>
+      </div>
+      <div id="panel-done" role="tabpanel" aria-labelledby="tab-done" hidden>
+        <p class="hint">作った請求書の番号です。同じ番号は二度作りません。</p>
+        <div class="grid-scroll"><table class="grid" id="done-grid"></table></div>
+        <div class="row-actions"><button type="button" class="ghost" id="clear-done">作成済みを空にする</button></div>
+      </div>
+
+      <div class="run">
+        <button type="button" class="secondary" id="check">確かめる（作らない）</button>
+        <button type="button" class="primary" id="make">請求書を作る</button>
+      </div>
+    </section>
+
+    <section class="result" aria-labelledby="result-title" aria-live="polite">
+      <h2 id="result-title">結果</h2>
+      <p id="summary" class="summary">「確かめる」か「請求書を作る」を押してください。</p>
+      <ul id="skipped" class="skipped"></ul>
+      <div id="invoices" class="invoices"></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>見本（架空のデータ）。取引先・登録番号・振込先は、すべて架空のものです。登録番号の <code>T0000000000000</code> は、実在しない形の番号です。</p>
+  </footer>
+
+  <script src="logic.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

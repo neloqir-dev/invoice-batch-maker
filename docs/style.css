@@ -1,0 +1,153 @@
+/* 請求書の一括作成のデモ。
+   題材は「表計算のシート」と「紙の請求書」。左は詰まった方眼の表、右は余白のある A4 の紙と朱の印。 */
+:root {
+  --ink: #1d2a3a;
+  --muted: #5b6676;
+  --line: #d8d3c6;
+  --grid: #e4e0d6;
+  --page: #f4f1ea;
+  --paper: #fffdf8;
+  --head: #ebe6da;
+  --accent: #c8402a;     /* 朱（印・押す所） */
+  --accent-pale: #fbe9e4;
+  --ok: #2f6b4a;
+  --ok-pale: #e6f1ea;
+  --warn: #8a5a00;
+  --warn-pale: #fbf1dc;
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+}
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, input, select { font: inherit; color: inherit; }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+
+.top { background: var(--ink); color: #fff; padding: 22px 0 20px; }
+.top h1 { font-size: 26px; letter-spacing: .04em; margin: 6px 0 6px; }
+.top .lead { max-width: 60em; }
+.top .lead b { color: #ffd9cf; font-weight: 600; }
+.top .note { margin-top: 6px; font-size: 13px; color: #c9d2de; }
+.badge { display: inline-block; font-size: 12px; border: 1px solid #ffffff80; border-radius: 3px; padding: 0 8px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; padding-top: 20px; padding-bottom: 24px; align-items: start; }
+
+/* ---- 表 ---- */
+.sheet { min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+.sheet-head { display: flex; justify-content: space-between; align-items: end; gap: 10px; padding: 12px 14px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.sheet h2, .result h2 { font-size: 16px; }
+.sheet h2 { padding-bottom: 8px; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; }
+.tabs [role="tab"] { border: 1px solid var(--line); border-bottom: 0; background: var(--head); border-radius: 4px 4px 0 0; padding: 6px 12px; cursor: pointer; white-space: nowrap; font-size: 14px; }
+.tabs [aria-selected="true"] { background: #fff; font-weight: 600; box-shadow: inset 0 3px 0 var(--accent); }
+.count { display: inline-block; min-width: 1.6em; text-align: center; border-radius: 9px; background: var(--ink); color: #fff; font-size: 12px; margin-left: 4px; }
+[role="tabpanel"] { padding: 12px 14px; }
+.hint { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+
+.grid-scroll { overflow: auto; max-height: 460px; border: 1px solid var(--grid); }
+.grid { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+.grid th, .grid td { border: 1px solid var(--grid); padding: 0; height: 30px; }
+.grid thead th { position: sticky; top: 0; background: var(--head); font-weight: 600; padding: 0 8px; white-space: nowrap; z-index: 1; }
+.grid .rownum { background: var(--head); color: var(--muted); font-weight: 400; width: 34px; text-align: center; font-size: 12px; }
+.grid td { padding: 0 8px; white-space: nowrap; }
+.grid td:has(input) { padding: 0; }
+.grid input { border: 0; width: 100%; min-width: 7em; height: 30px; padding: 0 8px; background: transparent; }
+.grid input.num { min-width: 5em; }
+.grid input[data-col="品目"] { min-width: 13em; }
+.grid input[data-col="備考"] { min-width: 10em; }
+.grid input[data-col="請求書番号"] { min-width: 9.5em; }
+.grid input[data-col="請求日"], .grid input[data-col="支払期限"] { min-width: 7.6em; }
+.grid input:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
+.grid .empty { color: var(--muted); text-align: center; }
+
+.settings { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.settings dt { font-size: 14px; color: var(--muted); }
+.settings input, .settings select { width: 100%; height: 38px; border: 1px solid var(--line); border-radius: 3px; padding: 0 10px; background: #fff; }
+
+.row-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.run { display: flex; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--line); background: #faf8f3; }
+button { cursor: pointer; border-radius: 4px; }
+.primary, .secondary { height: 46px; padding: 0 20px; font-weight: 600; flex: 1; }
+.primary { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
+.primary:hover { background: #ad3420; }
+.secondary { background: #fff; border: 1px solid var(--ink); }
+.ghost { background: #fff; border: 1px solid var(--line); height: 34px; padding: 0 12px; font-size: 14px; }
+button:focus-visible { outline: 3px solid #f2a28f; outline-offset: 2px; }
+
+/* ---- 結果 ---- */
+.result { min-width: 0; }
+.summary { margin: 8px 0 10px; font-weight: 600; }
+.skipped { display: grid; gap: 8px; margin-bottom: 14px; }
+.skip { border-radius: 4px; padding: 8px 12px; font-size: 14px; border-left: 4px solid; }
+.skip.bad { background: var(--warn-pale); border-color: var(--warn); }
+.skip.done { background: var(--ok-pale); border-color: var(--ok); }
+.skip ul { list-style: disc; padding-left: 1.4em; margin-top: 2px; }
+
+.invoices { display: grid; gap: 18px; }
+.paper { position: relative; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 1px 0 #0000000d, 0 8px 18px -12px #1d2a3a55; padding: 26px 28px 22px; font-size: 13px; }
+.paper-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -12px -14px 14px; padding: 0 0 10px; border-bottom: 1px dashed var(--line); }
+.print { white-space: nowrap; }
+.file { font-size: 12px; color: var(--muted); word-break: break-all; }
+.paper h3 { text-align: center; font-size: 22px; letter-spacing: .6em; text-indent: .6em; margin-bottom: 8px; }
+.meta { display: grid; grid-template-columns: auto auto; justify-content: end; gap: 0 10px; font-size: 12px; }
+.meta dt { color: var(--muted); }
+.parties { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 14px 0 10px; }
+.parties .name { font-size: 15px; font-weight: 700; }
+.to .name { border-bottom: 1px solid var(--ink); padding-bottom: 2px; margin-bottom: 4px; }
+.from { position: relative; font-size: 12px; }
+.stamp { position: absolute; right: 0; top: -4px; width: 46px; height: 46px; border: 2px solid var(--accent); color: var(--accent); border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; transform: rotate(-12deg); opacity: .85; }
+.lead-in { margin: 6px 0; }
+.amount { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; margin-bottom: 12px; }
+.amount p { border: 1px solid var(--ink); padding: 6px 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.amount strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.lines, .totals { width: 100%; border-collapse: collapse; }
+.lines th, .lines td { border: 1px solid #cfc9bb; padding: 4px 6px; }
+.lines thead th { background: var(--head); font-weight: 600; font-size: 12px; }
+.totals { width: auto; margin: 8px 0 8px auto; }
+.totals th, .totals td { padding: 3px 8px; border-bottom: 1px solid var(--grid); font-weight: 400; text-align: left; }
+.totals .grand th, .totals .grand td { font-weight: 700; border-bottom: 2px solid var(--ink); }
+.small { font-size: 12px; color: var(--muted); }
+
+.foot { font-size: 12px; color: var(--muted); padding-bottom: 28px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .grid-scroll { max-height: 360px; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 0 12px; }
+  .top h1 { font-size: 22px; }
+  .run { position: sticky; bottom: 0; z-index: 2; }
+  .primary, .secondary { padding: 0 10px; font-size: 14px; }
+  .paper { padding: 20px 14px 16px; }
+  .paper-actions { margin: -8px 0 12px; }
+  .parties { grid-template-columns: 1fr; gap: 10px; }
+  .amount { grid-template-columns: 1fr; }
+  .lines { font-size: 12px; }
+  .lines th:nth-child(3), .lines td:nth-child(3) { display: none; }
+  .settings { grid-template-columns: 1fr; gap: 2px; }
+  .settings dd { margin-bottom: 8px; }
+}
+
+/* 印刷：押した1枚だけを A4 に */
+@page { size: A4; margin: 14mm; }
+@media print {
+  body { background: #fff; }
+  .top, .sheet, .summary, .skipped, .foot, .paper-actions, .result h2 { display: none !important; }
+  .layout { display: block; padding: 0; }
+  .paper { box-shadow: none; border: 0; padding: 0; break-after: page; }
+  body.printing-one .paper:not(.print-target) { display: none; }
+}

@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+.clasp.json
+.clasprc.json
+# 手元で作った請求書の PDF（見本でも入れない）
+請求書PDF/
+*.pdf
+*.xlsm
