@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const L = require("../gas/logic.js");
+const Layout = require("../gas/layout.js");
 const cases = require("./cases.json");
 const { readObjects, readSettings } = require("./helpers.js");
 
@@ -110,4 +111,45 @@ test("表示のための書き方", () => {
   assert.equal(L.yen(-3000), "-¥3,000");
   assert.equal(L.jpDate("2027-01-05"), "2027年1月5日");
   assert.equal(L.qtyText(2.5), "2.5");
+});
+
+const row = (over) => ({ 取引先コード: "C001", 請求日: "2026-12-25", 品目: "作業", 数量: "1", 単価: "10000", 税率: "10", ...over });
+
+test("作成済みの合計と、いまの表の合計がちがえば、理由に書く（あとから足した行に気づくため）", () => {
+  const done = [{ number: "INV-20261225-C001", total: "¥11,000" }];
+  const same = L.plan([row()], customers, settings, done);
+  assert.equal(same.skipped[0].reason, "作成済みなので飛ばしました");
+  const added = L.plan([row(), row({ 品目: "追加", 単価: "50000" })], customers, settings, done);
+  assert.equal(added.invoices.length, 0);
+  assert.equal(added.skipped[0].reason, "作成済みですが、合計が変わっています");
+  assert.match(added.skipped[0].errors[0], /¥11,000、いまの表では ¥66,000/);
+  // 足した行に別の番号を書けば、その分だけ作れる
+  const split = L.plan([row(), row({ 請求書番号: "INV-20261225-C001-2", 単価: "50000" })], customers, settings, done);
+  assert.deepEqual(split.invoices.map((i) => [i.number, i.total]), [["INV-20261225-C001-2", 55000]]);
+  assert.equal(split.skipped[0].reason, "作成済みなので飛ばしました");
+});
+
+test("取引先の表に同じコードが2行あれば、作らずに知らせる", () => {
+  const r = L.plan([row()], [...customers, { 取引先コード: "C001", 取引先名: "別の会社" }], settings, []);
+  assert.equal(r.invoices.length, 0);
+  assert.match(r.skipped[0].errors[0], /取引先「C001」が「取引先」の表に2行あります/);
+});
+
+test("番号やコードが日付に変わっていたら、作らずに知らせる", () => {
+  const r = L.plan([row({ 請求書番号: new Date(2026, 11, 1) }), row({ 取引先コード: new Date(2026, 11, 1) }), row()], customers, settings, []);
+  assert.deepEqual(r.rowErrors.map((e) => `${e.row}:${e.field}`), ["2:請求書番号", "3:取引先コード"]);
+  assert.match(r.rowErrors[0].message, /日付に変わっています/);
+  assert.deepEqual(r.invoices.map((i) => i.number), ["INV-20261225-C001"]);
+});
+
+test("番号やコードが特別な英単語でも、止まらない", () => {
+  for (const word of ["constructor", "__proto__", "toString"]) {
+    const r = L.plan([row({ 請求書番号: word }), row()], customers, settings, []);
+    assert.deepEqual(r.invoices.map((i) => i.number), [word, "INV-20261225-C001"]);
+    assert.match(L.plan([row({ 取引先コード: word })], customers, settings, []).skipped[0].errors[0], /表にありません/);
+  }
+});
+
+test("文字の幅から、何行になるかを数える（VBA と同じ表）", () => {
+  for (const c of cases.textLines) assert.equal(Layout.textLines(c.text, c.half), c.expected, JSON.stringify(c));
 });

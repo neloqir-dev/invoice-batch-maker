@@ -12,6 +12,7 @@ Option Explicit
 
 Public RowNumber As Long
 Public InvoiceNumber As String
+Public BadNumber As Boolean  '請求書番号のセルが日付に変わっている
 Public CustomerCode As String
 Public IssueDate As String   'yyyy-mm-dd
 Public DueDate As String     'yyyy-mm-dd か空

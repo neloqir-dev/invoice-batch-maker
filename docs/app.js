@@ -140,7 +140,7 @@
       ]),
       el("div", { class: "parties" }, [
         el("div", { class: "to" }, [
-          el("p", { class: "name", text: c.name + " " + c.honorific }),
+          el("p", { class: "name", text: c.name + "\u00a0" + c.honorific }),
           c.zip ? el("p", { text: "〒" + c.zip }) : null,
           el("p", { text: c.address }),
           c.person ? el("p", { text: c.person + " 様" }) : null
@@ -187,7 +187,7 @@
   }
 
   function plan() {
-    return L.plan(state.rows, state.customers, state.settings, state.done.map(function (d) { return d.請求書番号; }));
+    return L.plan(state.rows, state.customers, state.settings, state.done.map(function (d) { return { number: d.請求書番号, total: d["合計（税込）"] }; }));
   }
 
   $("check").addEventListener("click", function () { show(plan(), "check"); });

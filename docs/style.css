@@ -27,11 +27,14 @@ body {
   font-size: 15px;
   line-height: 1.6;
   -webkit-text-size-adjust: 100%;
+  /* 文の最後の行に1〜2字だけ落ちないように（知らないブラウザでは、前と同じ見え方） */
+  text-wrap: pretty;
+  word-break: auto-phrase;
 }
 h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
 ul { list-style: none; }
 button, input, select { font: inherit; color: inherit; }
-code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: max(12px, .9em); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
@@ -51,7 +54,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; 
 .sheet h2, .result h2 { font-size: 16px; }
 .sheet h2 { padding-bottom: 8px; }
 .tabs { display: flex; gap: 2px; overflow-x: auto; }
-.tabs [role="tab"] { border: 1px solid var(--line); border-bottom: 0; background: var(--head); border-radius: 4px 4px 0 0; padding: 6px 12px; cursor: pointer; white-space: nowrap; font-size: 14px; }
+.tabs [role="tab"] { border: 1px solid var(--line); border-bottom: 0; background: var(--head); border-radius: 4px 4px 0 0; min-height: 44px; padding: 6px 12px; cursor: pointer; white-space: nowrap; font-size: 14px; }
 .tabs [aria-selected="true"] { background: #fff; font-weight: 600; box-shadow: inset 0 3px 0 var(--accent); }
 .count { display: inline-block; min-width: 1.6em; text-align: center; border-radius: 9px; background: var(--ink); color: #fff; font-size: 12px; margin-left: 4px; }
 [role="tabpanel"] { padding: 12px 14px; }
@@ -75,7 +78,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; 
 
 .settings { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px 12px; align-items: center; }
 .settings dt { font-size: 14px; color: var(--muted); }
-.settings input, .settings select { width: 100%; height: 38px; border: 1px solid var(--line); border-radius: 3px; padding: 0 10px; background: #fff; }
+.settings input, .settings select { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 3px; padding: 0 10px; background: #fff; }
 
 .row-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .run { display: flex; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--line); background: #faf8f3; }
@@ -84,7 +87,7 @@ button { cursor: pointer; border-radius: 4px; }
 .primary { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
 .primary:hover { background: #ad3420; }
 .secondary { background: #fff; border: 1px solid var(--ink); }
-.ghost { background: #fff; border: 1px solid var(--line); height: 34px; padding: 0 12px; font-size: 14px; }
+.ghost { background: #fff; border: 1px solid var(--line); height: 44px; padding: 0 12px; font-size: 14px; }
 button:focus-visible { outline: 3px solid #f2a28f; outline-offset: 2px; }
 
 /* ---- 結果 ---- */
@@ -105,7 +108,7 @@ button:focus-visible { outline: 3px solid #f2a28f; outline-offset: 2px; }
 .meta { display: grid; grid-template-columns: auto auto; justify-content: end; gap: 0 10px; font-size: 12px; }
 .meta dt { color: var(--muted); }
 .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 14px 0 10px; }
-.parties .name { font-size: 15px; font-weight: 700; }
+.parties .name { font-size: 15px; font-weight: 700; text-wrap: balance; }
 .to .name { border-bottom: 1px solid var(--ink); padding-bottom: 2px; margin-bottom: 4px; }
 .from { position: relative; font-size: 12px; }
 .stamp { position: absolute; right: 0; top: -4px; width: 46px; height: 46px; border: 2px solid var(--accent); color: var(--accent); border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; transform: rotate(-12deg); opacity: .85; }
@@ -113,7 +116,9 @@ button:focus-visible { outline: 3px solid #f2a28f; outline-offset: 2px; }
 .amount { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; margin-bottom: 12px; }
 .amount p { border: 1px solid var(--ink); padding: 6px 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .amount strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.lines, .totals { width: 100%; border-collapse: collapse; }
+.lines, .totals { width: 100%; border-collapse: collapse; word-break: normal; }
+.lines td:first-child { overflow-wrap: anywhere; }
+.lines .num, .lines th, .totals .num, .totals th { white-space: nowrap; }
 .lines th, .lines td { border: 1px solid #cfc9bb; padding: 4px 6px; }
 .lines thead th { background: var(--head); font-weight: 600; font-size: 12px; }
 .totals { width: auto; margin: 8px 0 8px auto; }
@@ -123,6 +128,10 @@ button:focus-visible { outline: 3px solid #f2a28f; outline-offset: 2px; }
 
 .foot { font-size: 12px; color: var(--muted); padding-bottom: 28px; }
 
+/* 指で押す画面では、表のマスを 44px に（マウスのときは、方眼の詰まった見た目のまま） */
+@media (max-width: 900px), (pointer: coarse) {
+  .grid input { height: 44px; }
+}
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .grid-scroll { max-height: 360px; }
@@ -140,6 +149,12 @@ button:focus-visible { outline: 3px solid #f2a28f; outline-offset: 2px; }
   .lines th:nth-child(3), .lines td:nth-child(3) { display: none; }
   .settings { grid-template-columns: 1fr; gap: 2px; }
   .settings dd { margin-bottom: 8px; }
+}
+
+@media (max-width: 360px) {
+  .lines th, .lines td { padding: 4px 3px; }
+  .totals { font-size: 12px; }
+  .totals th, .totals td { padding: 3px 4px; }
 }
 
 /* 印刷：押した1枚だけを A4 に */

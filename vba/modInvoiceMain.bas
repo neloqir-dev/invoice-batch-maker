@@ -45,8 +45,15 @@ End Function
 'はじめに1回：表を用意する
 Public Sub SetupSheets()
     Dim ws As Worksheet, keys As Variant, i As Long
-    EnsureSheet SH_DATA, DataHeaders()
-    EnsureSheet SH_CUSTOMERS, CustomerHeaders()
+    '番号とコードの列は文字にする（打った 001 や 2026-12 が、数や日付に変わらないように）
+    If FindSheet(SH_DATA) Is Nothing Then
+        Set ws = EnsureSheet(SH_DATA, DataHeaders())
+        ws.Range("A2:B" & ws.Rows.Count).NumberFormat = "@"
+    End If
+    If FindSheet(SH_CUSTOMERS) Is Nothing Then
+        Set ws = EnsureSheet(SH_CUSTOMERS, CustomerHeaders())
+        ws.Range("A2:A" & ws.Rows.Count).NumberFormat = "@"
+    End If
     If FindSheet(SH_SETTINGS) Is Nothing Then
         Set ws = EnsureSheet(SH_SETTINGS, Array("項目", "値"))
         keys = SettingKeys()
@@ -81,13 +88,14 @@ Private Function ReadSettings() As Collection
     Set ReadSettings = c
 End Function
 
+'作成済みの番号をキー、そのときの合計を値にしたもの
 Private Function ReadDone() As Collection
     Dim c As New Collection, v As Variant, r As Long, key As String
     v = ReadValues(SH_DONE)
     If IsArray(v) Then
         For r = LBound(v, 1) + 1 To UBound(v, 1)
             key = TextOf(v(r, LBound(v, 2)))
-            If key <> "" And Not HasKey(c, key) Then c.Add key, key
+            If key <> "" And Not HasKey(c, key) Then c.Add CellOf(v, r, "合計（税込）"), key
         Next r
     End If
     Set ReadDone = c
@@ -110,22 +118,22 @@ Private Sub WriteCheck(ByVal ready As Collection, ByVal skipped As Collection, B
     ws.Rows(1).Font.Bold = True
     r = 2
     For Each inv In ready
-        ws.Cells(r, 1).Value = inv.Number
+        ws.Cells(r, 1).Value = CellText(inv.Number)
         ws.Cells(r, 2).Value = "作る"
-        ws.Cells(r, 3).Value = inv.CustomerName
+        ws.Cells(r, 3).Value = CellText(inv.CustomerName)
         ws.Cells(r, 4).Value = inv.Total
         r = r + 1
     Next inv
     For Each inv In skipped
-        ws.Cells(r, 1).Value = inv.Number
-        ws.Cells(r, 2).Value = inv.Reason
-        ws.Cells(r, 5).Value = JoinErrors(inv.Errors)
+        ws.Cells(r, 1).Value = CellText(inv.Number)
+        ws.Cells(r, 2).Value = CellText(inv.Reason)
+        ws.Cells(r, 5).Value = CellText(JoinErrors(inv.Errors))
         r = r + 1
     Next inv
     For Each e In settingErrors
         ws.Cells(r, 1).Value = "（設定）"
         ws.Cells(r, 2).Value = "直してください"
-        ws.Cells(r, 5).Value = CStr(e)
+        ws.Cells(r, 5).Value = CellText(CStr(e))
         r = r + 1
     Next e
     ws.Columns("D").NumberFormat = "#,##0"
@@ -166,20 +174,20 @@ Private Sub WriteInvoice(ByVal ws As Worksheet, ByVal inv As Invoice, ByVal sett
     ws.Range("A1").Font.Bold = True
     ws.Range("A1").HorizontalAlignment = xlCenter
     ws.Range("E2").Value = "請求書番号"
-    ws.Range("F2").Value = "'" & inv.Number
+    ws.Range("F2").Value = CellText(inv.Number)
     ws.Range("E3").Value = "請求日"
     ws.Range("F3").Value = JpDate(inv.IssueDate)
 
-    ws.Range("A5").Value = inv.CustomerName & " " & inv.Honorific
+    ws.Range("A5").Value = CellText(inv.CustomerName & " " & inv.Honorific)
     ws.Range("A5").Font.Size = 14
     ws.Range("A5").Font.Bold = True
     If inv.Zip <> "" Then ws.Range("A6").Value = "〒" & inv.Zip
-    ws.Range("A7").Value = inv.Address
-    If inv.Person <> "" Then ws.Range("A8").Value = inv.Person & " 様"
+    ws.Range("A7").Value = CellText(inv.Address)
+    If inv.Person <> "" Then ws.Range("A8").Value = CellText(inv.Person & " 様")
 
-    ws.Range("D5").Value = GetSettingValue(settings, "自社名")
+    ws.Range("D5").Value = CellText(GetSettingValue(settings, "自社名"))
     If GetSettingValue(settings, "郵便番号") <> "" Then ws.Range("D6").Value = "〒" & GetSettingValue(settings, "郵便番号")
-    ws.Range("D7").Value = GetSettingValue(settings, "住所")
+    ws.Range("D7").Value = CellText(GetSettingValue(settings, "住所"))
     If GetSettingValue(settings, "電話") <> "" Then ws.Range("D8").Value = "電話 " & GetSettingValue(settings, "電話")
     ws.Range("D9").Value = "登録番号 " & GetSettingValue(settings, "登録番号")
 
@@ -196,12 +204,12 @@ Private Sub WriteInvoice(ByVal ws As Worksheet, ByVal inv As Invoice, ByVal sett
     r = FIRST_LINE_ROW
     For Each ln In inv.Lines
         If ln.Rate = 8 Then
-            ws.Cells(r, 1).Value = ln.ItemName & " ※"
+            ws.Cells(r, 1).Value = CellText(ln.ItemName & " ※")
         Else
-            ws.Cells(r, 1).Value = ln.ItemName
+            ws.Cells(r, 1).Value = CellText(ln.ItemName)
         End If
         ws.Cells(r, 2).Value = ln.Qty
-        ws.Cells(r, 3).Value = ln.UnitName
+        ws.Cells(r, 3).Value = CellText(ln.UnitName)
         ws.Cells(r, 4).Value = ln.UnitPrice
         ws.Cells(r, 5).Value = CStr(ln.Rate) & "%"
         ws.Cells(r, 6).Value = ln.Amount
@@ -243,7 +251,40 @@ Private Sub WriteInvoice(ByVal ws As Worksheet, ByVal inv As Invoice, ByVal sett
     ws.Cells(LAYOUT_ROWS - 2, 1).Value = "お振込先：" & GetSettingValue(settings, "振込先")
     If notes <> "" Then ws.Cells(LAYOUT_ROWS, 1).Value = "備考：" & notes
     ws.Columns(1).ColumnWidth = 32
-    ws.Range("B:F").ColumnWidth = 12
+    ws.Range("B:E").ColumnWidth = 12
+    ws.Columns(6).ColumnWidth = 18 '請求書番号（INV-20261225-C001 など）が1行に入る幅
+
+    '長い品目・住所・備考などは、切らずに折り返す（gas/layout.js の WRAPS と同じ所・同じ幅）
+    ws.Range("F2").WrapText = True
+    ws.Rows(2).AutoFit
+    With ws.Range(ws.Cells(FIRST_LINE_ROW, 1), ws.Cells(FIRST_LINE_ROW + MAX_LINES - 1, 6))
+        .WrapText = True
+        .VerticalAlignment = xlTop
+        .EntireRow.AutoFit
+    End With
+    ws.Rows(5).RowHeight = 21
+    ws.Rows(7).RowHeight = 18
+    ws.Rows(LAYOUT_ROWS - 2).RowHeight = 18
+    ws.Rows(LAYOUT_ROWS).RowHeight = 18
+    WrapBlock ws, 5, "A", "C", 40, 21
+    WrapBlock ws, 5, "D", "F", 40, 21
+    WrapBlock ws, 7, "A", "C", 54, 18
+    WrapBlock ws, 7, "D", "F", 40, 18
+    WrapBlock ws, LAYOUT_ROWS - 2, "A", "F", 90, 18
+    WrapBlock ws, LAYOUT_ROWS, "A", "F", 90, 18
+End Sub
+
+'横のセルとつないで折り返す。つないだセルは高さが自動で変わらないので、行の数から決める
+Private Sub WrapBlock(ByVal ws As Worksheet, ByVal r As Long, ByVal fromCol As String, ByVal toCol As String, ByVal half As Long, ByVal lineHeight As Double)
+    Dim h As Double
+    h = TextLines(CStr(ws.Range(fromCol & r).Value), half) * lineHeight
+    If h > 400 Then h = 400 'Excel の行の高さは 409 まで
+    With ws.Range(fromCol & r & ":" & toCol & r)
+        .Merge
+        .WrapText = True
+        .VerticalAlignment = xlTop
+    End With
+    If h > ws.Rows(r).RowHeight Then ws.Rows(r).RowHeight = h
 End Sub
 
 Private Sub PreparePage(ByVal ws As Worksheet)
@@ -289,10 +330,10 @@ Public Sub CreateInvoices()
         ws.ExportAsFixedFormat Type:=xlTypePDF, Filename:=path, Quality:=xlQualityStandard, _
             IncludeDocProperties:=False, IgnorePrintAreas:=False, OpenAfterPublish:=False
         nextRow = doneWs.Cells(doneWs.Rows.Count, 1).End(xlUp).Row + 1
-        doneWs.Cells(nextRow, 1).Value = "'" & inv.Number
-        doneWs.Cells(nextRow, 2).Value = inv.CustomerName
+        doneWs.Cells(nextRow, 1).Value = CellText(inv.Number)
+        doneWs.Cells(nextRow, 2).Value = CellText(inv.CustomerName)
         doneWs.Cells(nextRow, 3).Value = inv.Total
-        doneWs.Cells(nextRow, 4).Value = inv.FileName
+        doneWs.Cells(nextRow, 4).Value = CellText(inv.FileName)
         doneWs.Cells(nextRow, 5).Value = path
         doneWs.Cells(nextRow, 6).Value = Now
         made = made + 1

@@ -12,6 +12,7 @@ Option Explicit
 
 Public RowNumber As Long
 Public InvoiceNumber As String
+Public BadNumber As Boolean  '¿‹‘”Ô†‚ÌƒZƒ‹‚ª“ú•t‚É•Ï‚í‚Á‚Ä‚¢‚é
 Public CustomerCode As String
 Public IssueDate As String   'yyyy-mm-dd
 Public DueDate As String     'yyyy-mm-dd ‚©‹ó

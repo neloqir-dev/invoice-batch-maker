@@ -30,3 +30,12 @@ test("デモは外と通信しない・外の文字や部品を読み込まな�
   assert.ok(!/<link[^>]+href="https?:/.test(html));
   assert.match(html, /見本（架空のデータ）/);
 });
+
+test("押す所は 44px、小さい字は 12px を下回らない指定がある", () => {
+  const css = read("docs/style.css");
+  assert.match(css, /\.tabs \[role="tab"\] \{[^}]*min-height: 44px/);
+  assert.match(css, /\.ghost \{[^}]*height: 44px/);
+  assert.match(css, /\.settings input, \.settings select \{[^}]*height: 44px/);
+  assert.match(css, /pointer: coarse\) \{\s*\.grid input \{ height: 44px/);
+  assert.match(css, /code \{[^}]*max\(12px/);
+});

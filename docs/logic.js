@@ -54,9 +54,13 @@ var InvoiceLogic = (function () {
     return s;
   }
 
+  function isDateValue(v) {
+    return v instanceof Date || !!(v && typeof v.getFullYear === "function");
+  }
+
   // 日付を "YYYY-MM-DD" にそろえる。読めなければ ""。
   function normalizeDate(v) {
-    if (v instanceof Date || (v && typeof v.getFullYear === "function")) {
+    if (isDateValue(v)) {
       if (isNaN(v.getTime())) return "";
       return v.getFullYear() + "-" + pad(v.getMonth() + 1, 2) + "-" + pad(v.getDate(), 2);
     }
@@ -136,11 +140,13 @@ var InvoiceLogic = (function () {
   }
 
   function customerMap(customers) {
-    var map = {};
+    var map = Object.create(null); // "constructor" のような名前が来ても、もとからある物と混ざらないように
     (customers || []).forEach(function (c) {
       var code = text(c.取引先コード);
       if (!code) return;
+      if (map[code]) { map[code].count++; return; } // 同じコードが2行あれば、どちらの宛先か決められない
       map[code] = {
+        count: 1,
         code: code,
         name: text(c.取引先名),
         honorific: text(c.敬称) || "御中",
@@ -157,8 +163,13 @@ var InvoiceLogic = (function () {
     var errors = [];
     function err(field, msg) { errors.push({ row: rowNumber, field: field, message: msg }); }
 
-    var code = text(row.取引先コード);
-    if (!code) err("取引先コード", "取引先コードが空です");
+    // 「2026-12」のような番号は、表計算の側で日付に変わることがある。そのまま使うと、ちがう番号になる
+    var asText = "が日付に変わっています。セルの表示形式を文字（書式なしテキスト）にして、入れ直してください";
+    var badNumber = isDateValue(row.請求書番号);
+    if (badNumber) err("請求書番号", "請求書番号" + asText);
+    var code = isDateValue(row.取引先コード) ? "" : text(row.取引先コード);
+    if (isDateValue(row.取引先コード)) err("取引先コード", "取引先コード" + asText);
+    else if (!code) err("取引先コード", "取引先コードが空です");
     var issue = normalizeDate(row.請求日);
     if (!issue) err("請求日", "請求日が日付として読めません（例：2026-12-25）");
     var due = "";
@@ -183,7 +194,8 @@ var InvoiceLogic = (function () {
       errors: errors,
       line: {
         row: rowNumber,
-        number: text(row.請求書番号),
+        number: badNumber ? "" : text(row.請求書番号),
+        badNumber: badNumber,
         code: code,
         issueDate: issue,
         dueDate: due,
@@ -212,7 +224,8 @@ var InvoiceLogic = (function () {
    *   rows      : 「請求データ」の行（見出しの名前をキーにしたもの）
    *   customers : 「取引先」の行
    *   settings  : 「設定」（settingsWith を通す前のものでもよい）
-   *   done      : すでに作った請求書番号の配列（作り直さない）
+   *   done      : すでに作った請求書の配列（作り直さない）。番号だけか、{ number, total }。
+   *               total があれば、いまの表の合計とくらべ、ちがうときは理由に書く（あとから足した行に気づくため）
    * 戻り値: { settingsErrors, invoices: [...], skipped: [...], rowErrors: [...] }
    *   invoices は作ってよいもの、skipped は作らないもの（理由つき）。
    */
@@ -220,10 +233,13 @@ var InvoiceLogic = (function () {
     var s = settingsWith(settings);
     var settingsErrors = checkSettings(s);
     var cmap = customerMap(customers);
-    var doneSet = {};
-    (done || []).forEach(function (n) { doneSet[text(n)] = true; });
+    var doneSet = Object.create(null);
+    (done || []).forEach(function (d) {
+      var isObject = d !== null && typeof d === "object";
+      doneSet[text(isObject ? d.number : d)] = { total: isObject ? parseNumber(d.total) : NaN };
+    });
 
-    var groups = {};
+    var groups = Object.create(null);
     var order = [];
     var rowErrors = [];
     (rows || []).forEach(function (row, i) {
@@ -232,7 +248,8 @@ var InvoiceLogic = (function () {
       rowErrors = rowErrors.concat(r.errors);
       var line = r.line;
       var key;
-      if (line.number) key = line.number;
+      if (line.badNumber) key = "（番号を決められない行 " + line.row + "）";
+      else if (line.number) key = line.number;
       else if (line.code && line.issueDate) key = s.番号の頭 + line.issueDate.replace(/-/g, "") + "-" + line.code;
       else key = "（番号を決められない行 " + line.row + "）";
       if (!groups[key]) { groups[key] = { number: key, lines: [], errors: [] }; order.push(key); }
@@ -254,6 +271,7 @@ var InvoiceLogic = (function () {
       if (dues.length > 1) errors.push("同じ請求書番号に、別の支払期限が入っています（" + dues.join("・") + "）");
       var customer = cmap[first.code];
       if (first.code && !customer) errors.push("取引先「" + first.code + "」が「取引先」の表にありません");
+      else if (customer && customer.count > 1) errors.push("取引先「" + first.code + "」が「取引先」の表に" + customer.count + "行あります。1行にしてください");
       else if (customer && !customer.name) errors.push("取引先「" + first.code + "」の取引先名が空です");
       if (g.lines.length > MAX_LINES) errors.push("明細が" + MAX_LINES + "行を超えています（" + g.lines.length + "行）。請求書を分けてください");
 
@@ -268,7 +286,14 @@ var InvoiceLogic = (function () {
       if (errors.length) {
         skipped.push({ number: key, reason: "直すところがあります", errors: errors });
       } else if (doneSet[key]) {
-        skipped.push({ number: key, reason: "作成済みなので飛ばしました", errors: [] });
+        var before = doneSet[key].total;
+        if (!isNaN(before) && before !== inv.total) {
+          skipped.push({ number: key, reason: "作成済みですが、合計が変わっています", errors: [
+            "作成済みの合計は " + yen(before) + "、いまの表では " + yen(inv.total) + " です。あとから足した行は、別の請求書番号を書くと作れます"
+          ] });
+        } else {
+          skipped.push({ number: key, reason: "作成済みなので飛ばしました", errors: [] });
+        }
       } else if (settingsErrors.length) {
         skipped.push({ number: key, reason: "「設定」を直してください", errors: settingsErrors.slice() });
       } else {
@@ -279,7 +304,7 @@ var InvoiceLogic = (function () {
   }
 
   function unique(list) {
-    var seen = {};
+    var seen = Object.create(null);
     return list.filter(function (x) { if (seen[x]) return false; seen[x] = true; return true; });
   }
 

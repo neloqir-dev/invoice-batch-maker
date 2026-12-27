@@ -37,6 +37,11 @@ Public Sub RunSelfTest()
     Check "dueDateFor", DueDateFor("2028-01-15", "—‚ŒŽ––"), "2028-02-29"
     Check "dueDateFor", DueDateFor("2026-11-10", "“–ŒŽ––"), "2026-11-30"
     Check "dueDateFor", DueDateFor("2026-12-20", "30“úŒã"), "2027-01-19"
+    Check "textLines", TextLines("", 90), 1
+    Check "textLines", TextLines("‚ ‚¢‚¤‚¦‚¨", 10), 1
+    Check "textLines", TextLines("‚ ‚¢‚¤‚¦‚¨‚©", 10), 2
+    Check "textLines", TextLines("abcdefghijk", 10), 2
+    Check "textLines", TextLines("±²³´µ", 5), 1
     Check "normalizeDate", NormalizeDate("2026/12/5"), "2026-12-05"
     Check "normalizeDate", NormalizeDate("2026”N12ŒŽ5“ú"), "2026-12-05"
     Check "normalizeDate", NormalizeDate("2026-02-30"), ""

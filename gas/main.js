@@ -46,9 +46,29 @@ function sheet_(name, headers) {
   return sh;
 }
 
+// 表に書く文字が、数（001 → 1）・日付（2026-12）・式（= で始まる品目）に変わらないように、先頭に ' を付ける。
+// ' は「文字として入れる」というしるしで、セルの値には入らない
+function asText_(v) {
+  return typeof v === "string" && v !== "" ? "'" + v : v;
+}
+
+function rowsAsText_(rows) {
+  return rows.map(function (row) { return row.map(asText_); });
+}
+
+// 番号とコードの列を「書式なしテキスト」にする（人が打った 001 や 2026-12 が変わらないように）
+function textColumns_(name, headers, columns) {
+  var isNew = !ss_().getSheetByName(name);
+  var sh = sheet_(name, headers);
+  if (!isNew) return;
+  columns.forEach(function (h) {
+    sh.getRange(2, headers.indexOf(h) + 1, sh.getMaxRows() - 1, 1).setNumberFormat("@");
+  });
+}
+
 function setupSheets() {
-  sheet_(SHEETS.data, InvoiceLogic.DATA_HEADERS);
-  sheet_(SHEETS.customers, InvoiceLogic.CUSTOMER_HEADERS);
+  textColumns_(SHEETS.data, InvoiceLogic.DATA_HEADERS, ["請求書番号", "取引先コード"]);
+  textColumns_(SHEETS.customers, InvoiceLogic.CUSTOMER_HEADERS, ["取引先コード"]);
   var st = ss_().getSheetByName(SHEETS.settings);
   if (!st) {
     st = sheet_(SHEETS.settings, ["項目", "値"]);
@@ -84,7 +104,7 @@ function readSettings_() {
 }
 
 function readDone_() {
-  return readObjects_(SHEETS.done).map(function (r) { return String(r["請求書番号"]); });
+  return readObjects_(SHEETS.done).map(function (r) { return { number: String(r["請求書番号"]), total: r["合計（税込）"] }; });
 }
 
 function planNow_() {
@@ -110,7 +130,7 @@ function writeCheck_(result) {
   result.settingsErrors.forEach(function (e) {
     rows.push(["（設定）", "直してください", "", "", e]);
   });
-  sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  sh.getRange(1, 1, rows.length, rows[0].length).setValues(rowsAsText_(rows));
   sh.setFrozenRows(1);
   return InvoiceLogic.summary(result);
 }
@@ -142,7 +162,7 @@ function folder_() {
 function writeInvoice_(sh, inv, settings) {
   var layout = InvoiceLayout.build(inv, settings);
   sh.clear();
-  sh.getRange(1, 1, InvoiceLayout.ROWS, InvoiceLayout.COLS).setValues(layout.values);
+  sh.getRange(1, 1, InvoiceLayout.ROWS, InvoiceLayout.COLS).setValues(rowsAsText_(layout.values));
   sh.getRange("A1:F1").merge().setFontSize(20).setFontWeight("bold").setHorizontalAlignment("center");
   sh.getRange("A5").setFontSize(14).setFontWeight("bold");
   sh.getRange("A11:C11").setFontWeight("bold").setFontSize(13);
@@ -155,7 +175,20 @@ function writeInvoice_(sh, inv, settings) {
   sh.getRange(layout.subtotalRow, 3, layout.totalRow - layout.subtotalRow + 1, 4).setNumberFormat("#,##0");
   sh.getRange(layout.totalRow, 4, 1, 3).setFontWeight("bold");
   sh.setColumnWidth(1, 240);
-  for (var c = 2; c <= 6; c++) sh.setColumnWidth(c, 90);
+  for (var c = 2; c <= 5; c++) sh.setColumnWidth(c, 90);
+  sh.setColumnWidth(6, 130); // 請求書番号（INV-20261225-C001 など）が1行に入る幅
+  // 長い品目・住所・備考などは、切らずに折り返す
+  var count = layout.lineRows[1] - layout.lineRows[0] + 1;
+  sh.getRange(layout.lineRows[0], 1, count, 6).setWrap(true).setVerticalAlignment("top");
+  sh.getRange(layout.lineRows[0], 5, count, 1).setHorizontalAlignment("right");
+  sh.getRange("F2").setWrap(true);
+  sh.autoResizeRows(2, 1);
+  sh.autoResizeRows(layout.lineRows[0], count);
+  // つないだセルは高さが自動で変わらないので、行の数から決める（前の請求書の高さも、ここで元に戻る）
+  layout.wraps.forEach(function (w) { sh.getRange(w.range).merge().setWrap(true).setVerticalAlignment("top"); });
+  Object.keys(layout.rowLines).forEach(function (r) {
+    sh.setRowHeight(Number(r), layout.rowLines[r] * (Number(r) === 5 ? 28 : 21));
+  });
 }
 
 // シート1枚を A4 縦の PDF にする URL（Google の書き出しの決まり）
@@ -219,7 +252,7 @@ function createInvoices() {
         left = result.invoices.length - i;
         break;
       }
-      doneSheet.appendRow([inv.number, inv.customer.name, inv.total, inv.fileName, file.getUrl(), new Date()]);
+      doneSheet.appendRow([asText_(inv.number), asText_(inv.customer.name), inv.total, asText_(inv.fileName), file.getUrl(), new Date()]);
       made.push(inv.number);
       if (i < result.invoices.length - 1) Utilities.sleep(PAUSE_MS);
     }

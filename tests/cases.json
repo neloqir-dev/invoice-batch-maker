@@ -25,5 +25,12 @@
     { "issue": "2028-01-15", "rule": "翌月末", "expected": "2028-02-29" },
     { "issue": "2026-11-10", "rule": "当月末", "expected": "2026-11-30" },
     { "issue": "2026-12-20", "rule": "30日後", "expected": "2027-01-19" }
+  ],
+  "textLines": [
+    { "text": "", "half": 90, "expected": 1 },
+    { "text": "あいうえお", "half": 10, "expected": 1 },
+    { "text": "あいうえおか", "half": 10, "expected": 2 },
+    { "text": "abcdefghijk", "half": 10, "expected": 2 },
+    { "text": "ｱｲｳｴｵ", "half": 5, "expected": 1 }
   ]
 }

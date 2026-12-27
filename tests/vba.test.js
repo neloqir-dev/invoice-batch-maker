@@ -46,6 +46,7 @@ test("VBA の確かめ（modSelfTest）は、tests/cases.json の例をすべて
   for (const x of cases.lineAmount) assert.ok(src.includes(`LineAmount(${x.qty}, ${x.unitPrice}, "${x.mode}"), ${x.expected}`), JSON.stringify(x));
   for (const x of cases.taxFor) assert.ok(src.includes(`TaxFor(${x.base}, ${x.rate}, "${x.mode}"), ${x.expected}`), JSON.stringify(x));
   for (const x of cases.dueDateFor) assert.ok(src.includes(`DueDateFor("${x.issue}", "${x.rule}"), "${x.expected}"`), JSON.stringify(x));
+  for (const x of cases.textLines) assert.ok(src.includes(`TextLines("${x.text}", ${x.half}), ${x.expected}`), JSON.stringify(x));
 });
 
 test("請求書のセルの配置が、GAS 版（gas/layout.js）と同じ", () => {
@@ -69,4 +70,23 @@ test("見出しの名前が GAS 版と同じ", () => {
 
 test("取り込む用のファイル（Shift_JIS・CRLF）が最新", () => {
   execFileSync(process.execPath, [path.join(__dirname, "..", "scripts", "build-vba.js"), "--check"]);
+});
+
+test("長い文字を折り返す所と幅が、GAS 版と同じ", () => {
+  const main = read("modInvoiceMain.bas");
+  const rowName = { [Layout.ROWS]: "LAYOUT_ROWS", [Layout.ROWS - 2]: "LAYOUT_ROWS - 2" };
+  for (const w of Layout.WRAPS) assert.ok(main.includes(`WrapBlock ws, ${rowName[w.row] || w.row}, "${w.from}", "${w.to}", ${w.half}, `), JSON.stringify(w));
+});
+
+test("表から来た文字は、CellText を通してセルに書く（数・日付・式に変わらないように）", () => {
+  const main = read("modInvoiceMain.bas");
+  assert.ok(!/\.Value = (inv\.(Number|CustomerName|Address|Person|FileName)|ln\.(ItemName|UnitName)|GetSettingValue)/.test(main));
+});
+
+test("GAS 版と同じ知らせの文がある（合計のちがい・同じコード・日付に変わった番号）", () => {
+  const logic = read("modInvoiceLogic.bas");
+  const gas = fs.readFileSync(path.join(__dirname, "..", "gas", "logic.js"), "utf8");
+  for (const s of ["作成済みですが、合計が変わっています", "行あります。1行にしてください", "が日付に変わっています。セルの表示形式を文字（書式なしテキスト）にして、入れ直してください"]) {
+    assert.ok(logic.includes(s) && gas.includes(s), s);
+  }
 });

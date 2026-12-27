@@ -10,6 +10,17 @@ const { parseCsv } = require("./helpers.js");
 const read = (dir, file) => fs.readFileSync(path.join(__dirname, "..", dir, file), "utf8");
 const csv = (file) => parseCsv(read("sample", file));
 
+// Google の表が、書かれた文字を変える動きをまねる（' で始まれば文字のまま。= は式、数字だけなら数、日付らしければ日付）。
+// 本物の Google で確かめたものではなく、知られている決まりを写したもの
+function asGoogle(v) {
+  if (typeof v !== "string") return v;
+  if (v.startsWith("'")) return v.slice(1);
+  if (v.startsWith("=")) return "#式:" + v;
+  if (/^\d+$/.test(v)) return Number(v);
+  if (/^\d{4}-\d{1,2}(-\d{1,2})?$/.test(v)) return new Date(v);
+  return v;
+}
+
 function createEnvironment(options = {}) {
   const sheets = {};
   let nextId = 1;
@@ -21,14 +32,14 @@ function createEnvironment(options = {}) {
   let now = 0;
 
   function makeSheet(name, rows) {
-    const sh = { name, rows: rows || [], id: nextId++, merged: [], cleared: 0 };
+    const sh = { name, rows: rows || [], id: nextId++, merged: [], cleared: 0, wrapped: [], heights: {}, formats: {} };
     const width = () => Math.max(0, ...sh.rows.map((r) => r.length));
     const range = (r, c, nr = 1, nc = 1) => {
       const api = {
         setValues: (vals) => {
           vals.forEach((row, i) => row.forEach((v, j) => {
             while (sh.rows.length < r + i) sh.rows.push([]);
-            sh.rows[r - 1 + i][c - 1 + j] = v;
+            sh.rows[r - 1 + i][c - 1 + j] = asGoogle(v);
           }));
           return api;
         },
@@ -39,17 +50,22 @@ function createEnvironment(options = {}) {
           return out;
         }),
       };
-      ["merge", "setFontSize", "setFontWeight", "setHorizontalAlignment", "setBackground", "setBorder", "setNumberFormat"]
+      ["merge", "setFontSize", "setFontWeight", "setHorizontalAlignment", "setBackground", "setBorder", "setVerticalAlignment"]
         .forEach((m) => { api[m] = () => api; });
+      api.setNumberFormat = (f) => { sh.formats[r + "," + c] = f; return api; };
+      api.setWrap = (on) => { if (on) sh.wrapped.push([r, c, nr, nc].join(",")); return api; };
       return api;
     };
     Object.assign(sh, {
       getName: () => name,
       getSheetId: () => sh.id,
       getLastRow: () => sh.rows.length,
-      appendRow: (row) => { sh.rows.push(row.slice()); },
+      appendRow: (row) => { sh.rows.push(row.map(asGoogle)); },
       setFrozenRows: () => {},
       setColumnWidth: () => {},
+      getMaxRows: () => 1000,
+      autoResizeRows: () => {},
+      setRowHeight: (r, h) => { sh.heights[r] = h; },
       clear: () => { sh.rows = []; sh.cleared++; },
       getDataRange: () => range(1, 1, sh.rows.length, width()),
       getRange: (a, b, c2, d) => {
@@ -217,6 +233,61 @@ test("はじめての表の用意", () => {
   assert.equal(env.sheets["請求データ"].rows[0][0], "請求書番号");
   assert.ok(env.sheets["設定"].rows.some((r) => r[0] === "登録番号"));
   env.context.onOpen();
+  // 番号とコードの列は、はじめから文字の形にしておく
+  assert.deepEqual(env.sheets["請求データ"].formats, { "2,1": "@", "2,2": "@" });
+  assert.deepEqual(env.sheets["取引先"].formats, { "2,1": "@" });
+});
+
+const oneRow = (env, over) => {
+  const head = env.sheets["請求データ"].rows[0];
+  const base = { 取引先コード: "C001", 請求日: "2026-12-25", 品目: "作業", 数量: "1", 単位: "式", 単価: "10000", 税率: "10" };
+  return head.map((h) => ({ ...base, ...over })[h] ?? "");
+};
+
+test("番号が 001 や 2026-12 でも、変わらずに書かれ、二度作らない", () => {
+  const env = createEnvironment({ folderId: "F" });
+  const data = env.sheets["請求データ"];
+  data.rows = [data.rows[0], oneRow(env, { 請求書番号: "001" }), oneRow(env, { 請求書番号: "2026-12" })];
+  env.context.createInvoices();
+  assert.deepEqual(env.sheets["作成済み"].rows.slice(1).map((r) => r[0]), ["001", "2026-12"]);
+  assert.equal(env.sheets["印刷用"].rows[1][5], "2026-12");
+  assert.ok(env.sheets["確認の結果"].rows.some((r) => r[0] === "001"));
+  env.context.createInvoices();
+  assert.equal(env.files.length, 2);
+});
+
+test("「=」で始まる品目・備考を、式にしない", () => {
+  const env = createEnvironment({ folderId: "F" });
+  const data = env.sheets["請求データ"];
+  data.rows = [data.rows[0], oneRow(env, { 品目: "=1+1", 単位: "=A1" })];
+  env.context.createInvoices();
+  assert.deepEqual([...env.sheets["印刷用"].rows[13].slice(0, 3)], ["=1+1", 1, "=A1"]);
+});
+
+test("作ったあとに行を足すと、合計が変わったことを「確認の結果」に書く", () => {
+  const env = createEnvironment({ folderId: "F" });
+  env.context.createInvoices();
+  env.sheets["請求データ"].rows.push(oneRow(env, { 品目: "追加の作業", 単価: "50000" }));
+  env.context.createInvoices();
+  assert.equal(env.files.length, 4);
+  const row = env.sheets["確認の結果"].rows.find((r) => r[0] === "INV-20261225-C001");
+  assert.equal(row[1], "作成済みですが、合計が変わっています");
+  assert.match(row[4], /¥111,100、いまの表では ¥166,100/);
+  assert.match(env.alerts.at(-1), /直すところがあって作らない 3件/);
+});
+
+test("長い品目と備考は折り返し、備考の行は高くする。次の請求書では元の高さに戻る", () => {
+  const env = createEnvironment({ folderId: "F" });
+  const data = env.sheets["請求データ"];
+  data.rows = [data.rows[0], oneRow(env, { 請求書番号: "A", 備考: "あ".repeat(100) })];
+  env.context.createInvoices();
+  const sh = env.sheets["印刷用"];
+  assert.ok(sh.wrapped.includes("14,1,15,6"));
+  assert.ok(sh.wrapped.some((w) => w.startsWith("36,1,")));
+  assert.equal(sh.heights[36], 21 * 3);
+  data.rows.push(oneRow(env, { 請求書番号: "B" }));
+  env.context.createInvoices();
+  assert.equal(sh.heights[36], 21);
 });
 
 test("メールを送る・外に送る処理が入っていない（PDF の書き出しの URL だけ）", () => {

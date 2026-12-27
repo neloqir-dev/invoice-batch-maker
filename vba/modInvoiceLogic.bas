@@ -4,6 +4,7 @@ Attribute VB_Name = "modInvoiceLogic"
 Option Explicit
 
 Public Const MAX_LINES As Long = 15
+Private Const DATE_CELL_MESSAGE As String = "が日付に変わっています。セルの表示形式を文字（書式なしテキスト）にして、入れ直してください"
 
 Public Function DataHeaders() As Variant
     DataHeaders = Array("請求書番号", "取引先コード", "請求日", "支払期限", "品目", "数量", "単位", "単価", "税率", "備考")
@@ -200,6 +201,42 @@ Public Function SafeFileName(ByVal s As String) As String
     SafeFileName = Trim$(s)
 End Function
 
+Private Function CharWidth(ByVal ch As String) As Long
+    Dim code As Long
+    code = AscW(ch)
+    If code < 0 Then code = code + 65536
+    If code <= &HFF& Or (code >= &HFF61& And code <= &HFF9F&) Then
+        CharWidth = 1
+    Else
+        CharWidth = 2
+    End If
+End Function
+
+'半角を1、全角を2と数えたときの幅が half の所に入れると、何行になるか（gas/layout.js の textLines と同じ）
+Public Function TextLines(ByVal s As String, ByVal half As Long) As Long
+    Dim i As Long, w As Long, n As Long, ch As String
+    For i = 1 To Len(s)
+        ch = Mid$(s, i, 1)
+        If ch = vbLf Then
+            n = n + LinesFor(w, half)
+            w = 0
+        Else
+            w = w + CharWidth(ch)
+        End If
+    Next i
+    TextLines = n + LinesFor(w, half)
+End Function
+
+Private Function LinesFor(ByVal w As Long, ByVal half As Long) As Long
+    LinesFor = (w + half - 1) \ half
+    If LinesFor < 1 Then LinesFor = 1
+End Function
+
+'セルに書く文字が、数・日付・式に変わらないように、先頭に ' を付ける（' はセルの値には入らない）
+Public Function CellText(ByVal s As String) As String
+    If s <> "" Then CellText = "'" & s
+End Function
+
 Public Function YenText(ByVal n As Double) As String
     YenText = Format$(n, "#,##0") & "円"
 End Function
@@ -254,9 +291,19 @@ Public Function ReadLine(ByVal values As Variant, ByVal r As Long, ByVal mode As
     Dim ln As New InvoiceLine, ok As Boolean, before As Long
     before = errs.Count
     ln.RowNumber = r
-    ln.InvoiceNumber = TextOf(CellOf(values, r, "請求書番号"))
-    ln.CustomerCode = TextOf(CellOf(values, r, "取引先コード"))
-    If ln.CustomerCode = "" Then AddRowError errs, r, "取引先コード", "取引先コードが空です"
+    '「2026-12」のような番号は、Excel の側で日付に変わることがある。そのまま使うと、ちがう番号になる
+    If VarType(CellOf(values, r, "請求書番号")) = vbDate Then
+        ln.BadNumber = True
+        AddRowError errs, r, "請求書番号", "請求書番号" & DATE_CELL_MESSAGE
+    Else
+        ln.InvoiceNumber = TextOf(CellOf(values, r, "請求書番号"))
+    End If
+    If VarType(CellOf(values, r, "取引先コード")) = vbDate Then
+        AddRowError errs, r, "取引先コード", "取引先コード" & DATE_CELL_MESSAGE
+    Else
+        ln.CustomerCode = TextOf(CellOf(values, r, "取引先コード"))
+        If ln.CustomerCode = "" Then AddRowError errs, r, "取引先コード", "取引先コードが空です"
+    End If
     ln.IssueDate = NormalizeDate(CellOf(values, r, "請求日"))
     If ln.IssueDate = "" Then AddRowError errs, r, "請求日", "請求日が日付として読めません（例：2026-12-25）"
     If TextOf(CellOf(values, r, "支払期限")) <> "" Then
@@ -305,22 +352,22 @@ Private Function JoinCollection(ByVal c As Collection, ByVal sep As String) As S
     JoinCollection = s
 End Function
 
-'「取引先」の表から探して、請求書に写す。見つかれば True
-Private Function FillCustomer(ByVal custValues As Variant, ByVal inv As Invoice) As Boolean
-    Dim r As Long
+'「取引先」の表から探して、請求書に写す。戻り値は、そのコードの行の数（2以上なら、どちらの宛先か決められない）
+Private Function FillCustomer(ByVal custValues As Variant, ByVal inv As Invoice) As Long
+    Dim r As Long, found As Long
     If Not IsArray(custValues) Then Exit Function
     For r = LBound(custValues, 1) + 1 To UBound(custValues, 1)
         If TextOf(CellOf(custValues, r, "取引先コード")) = inv.CustomerCode Then
+            found = found + 1
             inv.CustomerName = TextOf(CellOf(custValues, r, "取引先名"))
             inv.Honorific = TextOf(CellOf(custValues, r, "敬称"))
             If inv.Honorific = "" Then inv.Honorific = "御中"
             inv.Zip = TextOf(CellOf(custValues, r, "郵便番号"))
             inv.Address = TextOf(CellOf(custValues, r, "住所"))
             inv.Person = TextOf(CellOf(custValues, r, "担当者"))
-            FillCustomer = True
-            Exit Function
         End If
     Next r
+    FillCustomer = found
 End Function
 
 Private Sub BuildTotals(ByVal inv As Invoice, ByVal mode As String, ByVal dueRule As String)
@@ -345,13 +392,14 @@ Private Sub BuildTotals(ByVal inv As Invoice, ByVal mode As String, ByVal dueRul
 End Sub
 
 '表の行から請求書を組み立て、作るもの（ready）と作らないもの（skipped）に分ける。
-'戻り値は「設定」の直すところ
+'doneKeys は、作成済みの番号をキー、そのときの合計を値にしたもの。戻り値は「設定」の直すところ
 Public Function PlanInvoices(ByVal dataValues As Variant, ByVal custValues As Variant, ByVal settings As Collection, _
                              ByVal doneKeys As Collection, ByVal ready As Collection, ByVal skipped As Collection) As Collection
     Dim settingErrors As Collection, groups As New Collection, order As New Collection
     Dim mode As String, prefix As String, r As Long, key As String
     Dim inv As Invoice, ln As InvoiceLine, errs As Collection, e As Variant, k As Variant
     Dim codes As Collection, dates As Collection, dues As Collection
+    Dim custCount As Long, doneTotal As Double, ok As Boolean
 
     Set settingErrors = CheckSettings(settings)
     mode = GetSettingValue(settings, "端数処理")
@@ -362,7 +410,9 @@ Public Function PlanInvoices(ByVal dataValues As Variant, ByVal custValues As Va
             If Not RowIsBlank(dataValues, r) Then
                 Set errs = New Collection
                 Set ln = ReadLine(dataValues, r, mode, errs)
-                If ln.InvoiceNumber <> "" Then
+                If ln.BadNumber Then
+                    key = "（番号を決められない行 " & CStr(r) & "）"
+                ElseIf ln.InvoiceNumber <> "" Then
                     key = ln.InvoiceNumber
                 ElseIf ln.CustomerCode <> "" And ln.IssueDate <> "" Then
                     key = prefix & Replace(ln.IssueDate, "-", "") & "-" & ln.CustomerCode
@@ -398,8 +448,11 @@ Public Function PlanInvoices(ByVal dataValues As Variant, ByVal custValues As Va
         If dates.Count > 1 Then inv.Errors.Add "同じ請求書番号に、別の請求日が入っています（" & JoinCollection(dates, "・") & "）"
         If dues.Count > 1 Then inv.Errors.Add "同じ請求書番号に、別の支払期限が入っています（" & JoinCollection(dues, "・") & "）"
         If inv.CustomerCode <> "" Then
-            If Not FillCustomer(custValues, inv) Then
+            custCount = FillCustomer(custValues, inv)
+            If custCount = 0 Then
                 inv.Errors.Add "取引先「" & inv.CustomerCode & "」が「取引先」の表にありません"
+            ElseIf custCount > 1 Then
+                inv.Errors.Add "取引先「" & inv.CustomerCode & "」が「取引先」の表に" & custCount & "行あります。1行にしてください"
             ElseIf inv.CustomerName = "" Then
                 inv.Errors.Add "取引先「" & inv.CustomerCode & "」の取引先名が空です"
             End If
@@ -415,7 +468,14 @@ Public Function PlanInvoices(ByVal dataValues As Variant, ByVal custValues As Va
             inv.Reason = "直すところがあります"
             skipped.Add inv
         ElseIf HasKey(doneKeys, inv.Number) Then
-            inv.Reason = "作成済みなので飛ばしました"
+            '作ったときの合計とくらべる（あとから足した行に気づくため）
+            doneTotal = ParseNumber(doneKeys.Item(inv.Number), ok)
+            If ok And doneTotal <> inv.Total Then
+                inv.Reason = "作成済みですが、合計が変わっています"
+                inv.Errors.Add "作成済みの合計は " & YenText(doneTotal) & "、いまの表では " & YenText(inv.Total) & " です。あとから足した行は、別の請求書番号を書くと作れます"
+            Else
+                inv.Reason = "作成済みなので飛ばしました"
+            End If
             skipped.Add inv
         ElseIf settingErrors.Count > 0 Then
             inv.Reason = "「設定」を直してください"

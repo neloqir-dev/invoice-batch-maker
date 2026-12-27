@@ -37,6 +37,11 @@ Public Sub RunSelfTest()
     Check "dueDateFor", DueDateFor("2028-01-15", "翌月末"), "2028-02-29"
     Check "dueDateFor", DueDateFor("2026-11-10", "当月末"), "2026-11-30"
     Check "dueDateFor", DueDateFor("2026-12-20", "30日後"), "2027-01-19"
+    Check "textLines", TextLines("", 90), 1
+    Check "textLines", TextLines("あいうえお", 10), 1
+    Check "textLines", TextLines("あいうえおか", 10), 2
+    Check "textLines", TextLines("abcdefghijk", 10), 2
+    Check "textLines", TextLines("ｱｲｳｴｵ", 5), 1
     Check "normalizeDate", NormalizeDate("2026/12/5"), "2026-12-05"
     Check "normalizeDate", NormalizeDate("2026年12月5日"), "2026-12-05"
     Check "normalizeDate", NormalizeDate("2026-02-30"), ""
